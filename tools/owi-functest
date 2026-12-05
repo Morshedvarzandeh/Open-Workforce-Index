@@ -25,6 +25,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -440,7 +441,8 @@ def group_blame_end_to_end(sweep: Sweep) -> None:
                 ["contains:anything"], None, None,
                 {"level": "full", "judge": False}, [])
             record = last_outcome()
-            sweep.expect(f"{label} is rejected", verdict, "rejected")
+            sweep.expect(f"{label} is the environment's verdict, not a "
+                         f"rejection", verdict, "environment")
             sweep.expect(f"{label} blames the environment",
                          record["meta"].get("root_cause"), want_cause)
             sweep.check(f"{label} is never checked against a checklist",
@@ -457,6 +459,46 @@ def group_blame_end_to_end(sweep: Sweep) -> None:
                      verdict, "accepted")
         sweep.check("an accepted run records its checklist",
                     "checklist" in last_outcome()["meta"])
+
+        # An attempt that measured nothing must not spend the attempt budget.
+        # With attempts=1 and a broken first rung, the run must still reach
+        # the second rung and accept -- the failure taught nothing, so it owes
+        # nothing. Before this, the loop read the environment's verdict as a
+        # rejection and stopped with the ladder untried.
+        (home / "runners.json").write_text(json.dumps({
+            "gpt-5-mini": "false",
+            "gpt-5": "echo the thermal margin held",
+        }))
+        def candidate(worker: str, micros: int) -> dict:
+            return {"worker_id": worker,
+                    "cost": {"expected_accepted_cost_micros": micros}}
+        eligible = [candidate("worker:gpt-5-mini/text", 1000),
+                    candidate("worker:gpt-5/text", 9000)]
+
+        args = SimpleNamespace(attempts=1, accepted=None, cause=None,
+                               privacy="metadata",
+                               skill="skill:text-editing", home=home)
+
+        verdict, worker = owi_do.iterate(
+            home, eligible, [], "skill:text-editing",
+            "functest budget probe", "", ["contains:thermal"], args,
+            explicit=True)
+        sweep.expect("a broken rung does not spend the attempt budget",
+                     verdict, "accepted")
+        sweep.expect("  and the working rung is the one credited",
+                     worker, "worker:gpt-5/text")
+
+        # And when EVERY rung is plumbing, the run says nothing was measured
+        # rather than reporting a rejection nobody earned.
+        (home / "runners.json").write_text(json.dumps({
+            "gpt-5-mini": "false", "gpt-5": "false",
+        }))
+        verdict, _ = owi_do.iterate(
+            home, eligible, [], "skill:text-editing",
+            "functest all-plumbing probe", "", ["contains:thermal"],
+            args, explicit=True)
+        sweep.expect("all-plumbing runs report no measurement",
+                     verdict, "no measurement")
 
 
 def group_inspection(sweep: Sweep) -> None:

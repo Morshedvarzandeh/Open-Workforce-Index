@@ -329,7 +329,28 @@
   },
   "blame_expectations": {
     "_why": "a model never replies with literally nothing \u2014 empty runner output is plumbing (CLI collision, auth, crash-with-zero) and must be recorded as environment, never checked against the worker. Learned 2026-08-08: two rejections were misattributed to workers during concurrent CLI runs.",
-    "empty_output_cause": "environment"
+    "empty_output_cause": "environment",
+    "environment_verdict": "environment",
+    "_verdict_why": [
+      "The cause recorded in the ledger has always been `environment`; that",
+      "part of this block is unchanged and is the lesson. What changed on",
+      "2026-12-05 is the verdict attempt_run hands back to the caller, which",
+      "used to be the string `rejected` -- the same word a real rejection",
+      "returns.",
+      "",
+      "That collision cost a task. A text run escalated to a model whose API",
+      "had become unreachable, the runner exited 1, the outcome was correctly",
+      "blamed on the environment -- and the iteration loop, seeing the word",
+      "`rejected`, spent an attempt on it and stopped with the ladder's",
+      "remaining rungs untried. The ledger was right and the loop was wrong,",
+      "because they were reading the same word for two different things.",
+      "",
+      "An attempt that measured nothing now returns `environment` and does",
+      "not spend the attempt budget. The worker is still added to `tried`, so",
+      "nobody is asked twice and the loop still ends when the ladder runs out;",
+      "when nothing at all was measured the run says so instead of reporting",
+      "a rejection nobody earned."
+    ]
   },
   "escalation_fixtures": [
     {

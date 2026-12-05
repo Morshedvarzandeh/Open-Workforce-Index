@@ -534,7 +534,7 @@ def run(no_cargo: bool) -> int:
                 connection.close()
                 suite.check(
                     "empty output is recorded as environment, unchecked",
-                    verdict == "rejected"
+                    verdict == blame["environment_verdict"]
                     and metadata.get("root_cause") == blame["empty_output_cause"]
                     and "checklist" not in metadata,
                     f"got {verdict}, {metadata.get('root_cause')!r}")

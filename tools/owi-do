@@ -1105,9 +1105,18 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
     tried: list = []
     corrections: list[str] = []
     quality, _ = quality_option(calibration, eligible)
-    for attempt in range(1, max(1, arguments.attempts) + 1):
+    # Attempts are counted when something was MEASURED. A worker whose
+    # plumbing failed taught nothing -- no output, no verdict, an outcome
+    # recorded against the environment -- so charging the budget for it ends
+    # the run one rung early. That happened: a text task escalated to a model
+    # whose API had become unreachable, the runner exited 1, and the run
+    # stopped there with the ladder's remaining rungs untried and the day's
+    # task unmeasured. `tried` still grows, so nobody is asked twice and the
+    # loop still ends when the ladder runs out.
+    measured = 0
+    while measured < max(1, arguments.attempts):
         candidate = next_attempt_candidate(
-            eligible, tried, runnable, prefer=quality if attempt > 1 else None)
+            eligible, tried, runnable, prefer=quality if measured else None)
         if candidate is None:
             if not tried:
                 print(f"\nno runner for any eligible worker. Fill in "
@@ -1122,7 +1131,7 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
         # used to announce a fallback that the headline had itself just
         # announced, which read as the tool contradicting itself one line
         # after giving its answer.
-        if attempt == 1:
+        if measured == 0:
             runnable_top = next(
                 (candidate for candidate in eligible
                  if resolve_runner(home, model_of(candidate))), None)
@@ -1130,9 +1139,9 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
                 print(f"\nrunning with {worker.replace('worker:', '')} "
                       f"instead of "
                       f"{runnable_top['worker_id'].replace('worker:', '')}")
-        if attempt > 1:
-            print(f"\niteration {attempt}/{arguments.attempts}: escalating to "
-                  f"{worker.replace('worker:', '')}")
+        if measured:
+            print(f"\niteration {measured + 1}/{arguments.attempts}: "
+                  f"escalating to {worker.replace('worker:', '')}")
         if explicit:
             inspection = {"level": "full", "judge": True,
                           "why": "explicit checklist — always fully verified"}
@@ -1145,9 +1154,14 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
             privacy=privacy, skill_guessed=skill_guessed,
             quoted_micros=candidate["cost"]["expected_accepted_cost_micros"])
         tried.append(worker)
+        if verdict == "environment":
+            print("  that attempt measured nothing, so it does not spend the "
+                  "attempt budget — trying the next worker")
+            continue
+        measured += 1
         if verdict == "accepted":
-            if attempt > 1:
-                print(f"verified after {attempt} iterations — "
+            if measured > 1:
+                print(f"verified after {measured} iterations — "
                       "the earlier failures stay in the ledger")
             return "accepted", worker
         if verdict == "unrecorded":
@@ -1157,8 +1171,12 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
             # expensive model. Stop, and say what to attach.
             return "missing input", worker
         corrections = [failed] if failed else []
-    print(f"still rejected after {len(tried)} attempt(s) — every failure is "
-          "in the ledger and the prevention memory")
+    if not measured:
+        print(f"nothing was measured: {len(tried)} worker(s) failed on "
+              "plumbing, not on the work — nothing is held against any model")
+        return "no measurement", tried[-1] if tried else None
+    print(f"still rejected after {measured} measured attempt(s) — every "
+          "failure is in the ledger and the prevention memory")
     return "rejected", tried[-1] if tried else None
 
 
@@ -1288,7 +1306,10 @@ def attempt_run(home: Path, worker: str, model: str, skill: str,
         print(f"{result.detail} — the plumbing failed, not the model")
         record_outcome(home, worker, skill, False, ENVIRONMENT, task=task,
                        detail=result.detail, privacy=privacy, **recorded)
-        return "rejected", ""
+        # Its own verdict, not a rejection. The ledger already blames the
+        # environment; the caller needs to know too, because an attempt that
+        # measured nothing must not spend the attempt budget.
+        return "environment", ""
     stdout = result.output
 
     # Checked before the checklist, because a mechanical checklist cannot tell
