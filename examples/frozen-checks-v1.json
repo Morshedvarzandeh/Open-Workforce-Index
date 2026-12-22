@@ -1868,5 +1868,37 @@
     "guard": "sys.stdin.isatty()",
     "guard_and_eof_share_one_path": "nobody_to_ask",
     "a_paid_run_never_blocks_on_a_prompt": true
+  },
+  "corpus_reproducibility_expectations": {
+    "_why": [
+      "battery-core is pinned to one commit so the bench measures the same",
+      "twelve tasks every day. The daily check of that is a byte comparison of",
+      "today's corpus against yesterday's, and on 2026-12-22 it said False.",
+      "",
+      "Nothing about the tasks had changed. Every field a worker sees was",
+      "identical in all twelve. The whole difference was pytest's own closing",
+      "line, captured into stub_failure_detail by run_verify, which keeps the",
+      "last three lines of the suite's output: '7989 passed in 58.42s' one day",
+      "and '7989 passed in 84.13s (0:01:24)' the next, because the container",
+      "was slower. Past a minute pytest adds the bracketed form, so the string",
+      "does not even keep its shape.",
+      "",
+      "A corpus that cannot be compared byte for byte makes the daily check",
+      "meaningless -- it answers False on a slow day and True on a fast one,",
+      "and either way says nothing about the tasks. The failure counts are",
+      "worth keeping, because they say how much of the suite the stub broke.",
+      "The wall clock is evidence about the machine, not about the code."
+    ],
+    "the_wall_clock_is_normalised_out": true,
+    "placeholder": "in <elapsed>",
+    "failure_counts_are_kept": "7989 passed",
+    "captured_pair": [
+      "62 failed, 7989 passed in 58.42s",
+      "62 failed, 7989 passed in 84.13s (0:01:24)"
+    ],
+    "observed_on": [
+      "2026-12-21",
+      "2026-12-22"
+    ]
   }
 }

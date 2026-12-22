@@ -29,6 +29,7 @@ import argparse
 import ast
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -125,6 +126,22 @@ def apply_stub(repo_root: Path, candidate: Candidate) -> str:
     return original
 
 
+# pytest ends its summary with how long the run took -- "62 failed, 7989
+# passed in 58.42s", and past a minute "in 84.13s (0:01:24)". That tail is
+# captured into every task's stub_failure_detail, so a corpus extracted twice
+# from the SAME pinned commit was not the same file. The daily check that the
+# corpus has not moved compared it byte for byte and reported a difference on
+# a slower container, with nothing about the tasks changed. The counts are
+# worth keeping -- they say how much of the suite the stub broke -- but the
+# wall clock is not evidence about anything.
+ELAPSED = re.compile(r"\bin \d+(?:\.\d+)?s(?: \(\d+:\d{2}:\d{2}\))?")
+
+
+def stable_detail(detail: str) -> str:
+    """Captured test output with the wall clock taken out of it."""
+    return ELAPSED.sub("in <elapsed>", detail)
+
+
 def run_verify(repo_root: Path, command: list[str]) -> tuple[bool, str]:
     try:
         completed = subprocess.run(
@@ -137,7 +154,7 @@ def run_verify(repo_root: Path, command: list[str]) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, "verify command timed out"
     tail = (completed.stdout + completed.stderr).strip().splitlines()
-    return completed.returncode == 0, "\n".join(tail[-3:])
+    return completed.returncode == 0, stable_detail("\n".join(tail[-3:]))
 
 
 def extract(

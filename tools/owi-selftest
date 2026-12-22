@@ -935,6 +935,33 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    repro = frozen.get("corpus_reproducibility_expectations")
+    if repro:
+        # The corpus is the measuring stick. Two extractions from the same
+        # pinned commit must be the same file, or the daily check that the
+        # tasks have not moved is answering a question about the container.
+        print("\ncorpus reproducibility (the same commit, the same corpus)")
+        extract_loader = importlib.machinery.SourceFileLoader(
+            "extract_for_selftest", str(TOOLS / "extract_bench_tasks.py"))
+        extract = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader("extract_for_selftest",
+                                            extract_loader))
+        sys.modules["extract_for_selftest"] = extract
+        extract_loader.exec_module(extract)
+
+        pair = [extract.stable_detail(text) for text in repro["captured_pair"]]
+        if repro["the_wall_clock_is_normalised_out"]:
+            suite.check("the two captured runs become one string",
+                        pair[0] == pair[1],
+                        f"{pair[0]!r} != {pair[1]!r}")
+            suite.check("  and both forms of the clock are taken out",
+                        all(repro["placeholder"] in text for text in pair),
+                        f"{pair}")
+        suite.check("  the failure counts survive",
+                    all(repro["failure_counts_are_kept"] in text
+                        for text in pair),
+                    "how much of the suite the stub broke is evidence")
+
     guard = frozen.get("prompt_guard_expectations")
     if guard:
         # A question with nobody to answer it is not a question. EOF was the
