@@ -87,6 +87,54 @@ def read_file_at_commit(repo: Path, commit: str, relative_path: str) -> str:
     return completed.stdout
 
 
+BACKUP_SUFFIX = ".owi-bench-backup"
+
+
+def restore_abandoned_splices(repo: Path) -> list[str]:
+    """Undo any splice a killed run left behind. Returns what was restored."""
+    restored = []
+    for backup in sorted(repo.rglob("*" + BACKUP_SUFFIX)):
+        target = backup.with_name(backup.name[: -len(BACKUP_SUFFIX)])
+        target.write_text(backup.read_text())
+        backup.unlink()
+        restored.append(str(target.relative_to(repo)))
+    return restored
+
+
+def baseline_or_exit(repo: Path, verify_command: list[str],
+                     timeout: int) -> None:
+    """Refuse to grade anything against a suite that already fails.
+
+    extract_bench_tasks.py has always refused to extract tasks from a repo
+    whose own suite does not pass. The bench did not check, and a dirty
+    working tree is indistinguishable, task by task, from a worker that
+    cannot code: every task fails, every failure is blamed on the worker,
+    and the numbers look like a measurement. That happened -- a leftover
+    benchmark stub in capacity.py turned a 12-task round into 1/12 for the
+    strongest worker on the roster, with the one pass being the task whose
+    own splice happened to overwrite the stub.
+    """
+    try:
+        completed = subprocess.run(
+            verify_command, cwd=repo, capture_output=True, text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(
+            "the repository's own test suite timed out before any task was "
+            "graded; nothing here would be a measurement"
+        )
+    if completed.returncode != 0:
+        raise SystemExit(
+            "the repository's own test suite must pass before any task can "
+            "be graded against it -- every task would fail and every failure "
+            "would be charged to the worker.\n"
+            + _tail(completed.stdout + completed.stderr)
+            + f"\n\nif a killed run left a splice behind, `git -C {repo} "
+            "status` will show it."
+        )
+
+
 def splice(original: str, start_line: int, end_line: int, replacement: str) -> str:
     """Replace an inclusive 1-indexed line range with `replacement`."""
     lines = original.splitlines(keepends=True)
@@ -241,6 +289,14 @@ def run_task(
             task["patch"]["end_line"],
             body.rstrip("\n"),
         )
+        # The restore below lives in a `finally`, which a SIGKILL does not
+        # run. A calibration run killed at its time limit left
+        # c_rate_from_current stubbed in the working tree, and the next
+        # bench graded every task against a suite that could never pass --
+        # twelve confident `blame: worker` verdicts, eleven of them wrong.
+        # The backup outlives the process, so the next run can undo it.
+        backup = path.with_name(path.name + BACKUP_SUFFIX)
+        backup.write_text(original)
         path.write_text(spliced)
         try:
             compile(spliced, str(path), "exec")
@@ -306,6 +362,9 @@ def run_task(
     finally:
         # Always restore, so one failed task cannot corrupt the next.
         path.write_text(original)
+        backup = path.with_name(path.name + BACKUP_SUFFIX)
+        if backup.exists():
+            backup.unlink()
 
     return Attempt(
         task_id=task["task_id"],
@@ -382,6 +441,11 @@ def main() -> int:
 
         def produce(task: dict):
             return adapter_stub(task, repo, commit)
+
+    recovered = restore_abandoned_splices(repo)
+    for name in recovered:
+        print(f"restored {name} — a previous run was killed mid-splice")
+    baseline_or_exit(repo, corpus["verify_command"], arguments.verify_timeout)
 
     attempts: list[Attempt] = []
     for index, task in enumerate(corpus["tasks"], start=1):

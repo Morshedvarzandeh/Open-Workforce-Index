@@ -935,6 +935,40 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    gate = frozen.get("baseline_gate_expectations")
+    if gate:
+        # A dirty working tree fails every task and charges every failure to
+        # the worker. One test run tells the difference, and the bench was
+        # not making it.
+        print("\nbaseline gate (a dirty tree is not a measurement)")
+        bench_source = (TOOLS / "run_bench.py").read_text()
+        if gate["a_dirty_tree_is_never_a_measurement"]:
+            suite.check("the bench refuses a suite that already fails",
+                        "def baseline_or_exit(" in bench_source,
+                        "every task would fail and be blamed on the worker")
+            suite.check("  and says what the refusal prevents",
+                        gate["gate_message_names_the_charge_it_prevents"]
+                        in bench_source,
+                        "a refusal nobody understands gets worked around")
+        if gate["gate_runs_before_the_first_model_call"]:
+            before = bench_source.index("baseline_or_exit(repo")
+            after = bench_source.index("for index, task in enumerate")
+            suite.check("  the gate runs before the task loop",
+                        before < after, "it would check after paying")
+        suite.check(f"a splice is backed up to *{gate['backup_suffix']}",
+                    f'BACKUP_SUFFIX = "{gate["backup_suffix"]}"'
+                    in bench_source,
+                    "a finally does not survive SIGKILL")
+        if gate["a_killed_run_is_healed_by_the_next_one"]:
+            suite.check("  and the next run undoes an abandoned splice",
+                        "def restore_abandoned_splices(" in bench_source
+                        and "restore_abandoned_splices(repo)" in bench_source,
+                        "the poison would sit there for days")
+        round_ = gate["the_poisoned_round"]
+        suite.check("the round it cost was not ingested",
+                    round_["ingested"] is False,
+                    "a thing that is not a measurement is not evidence")
+
     repro = frozen.get("corpus_reproducibility_expectations")
     if repro:
         # The corpus is the measuring stick. Two extractions from the same

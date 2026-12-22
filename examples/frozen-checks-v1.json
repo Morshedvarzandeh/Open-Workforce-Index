@@ -1900,5 +1900,52 @@
       "2026-12-21",
       "2026-12-22"
     ]
+  },
+  "baseline_gate_expectations": {
+    "_why": [
+      "worker:opus-5/code, which stands at 54/72 on this corpus, scored 1/12.",
+      "Eleven straight failures from the strongest worker on the roster, on",
+      "tasks it had passed before, with `blame: worker` on every one.",
+      "",
+      "It was not a measurement. The failure_detail on every task named the",
+      "same test -- test_capacity_worked_example_matches_the_python -- whatever",
+      "function the task was about: aging, diffusion, validation, all of them.",
+      "The working tree was dirty. c_rate_from_current was still stubbed with",
+      "`raise NotImplementedError(\"body removed for benchmark task\")`, left",
+      "there when a calibration run was killed at its background time limit,",
+      "because run_task restores the file in a `finally` and a SIGKILL does",
+      "not run one. The single pass is the tell: it was c_rate_from_current",
+      "itself, the one task whose own splice overwrote the poison.",
+      "",
+      "Two holes, and the cheap one is the important one.",
+      "",
+      "extract_bench_tasks.py has always refused to extract tasks from a repo",
+      "whose own suite does not pass -- 'the repository's own test suite must",
+      "pass before tasks can be extracted from it'. The bench never checked.",
+      "A dirty tree is indistinguishable, task by task, from a worker that",
+      "cannot code: every task fails, every failure is charged to the worker,",
+      "and the round reads as evidence. The gate costs one test run and would",
+      "have refused this round before the first model call.",
+      "",
+      "The restore is now also crash-safe: the original is written beside the",
+      "file before the splice and removed after it, so a killed run leaves a",
+      "backup the next run undoes and reports. Nothing from the poisoned round",
+      "was ingested -- a thing that is not a measurement does not go in the",
+      "ledger."
+    ],
+    "a_dirty_tree_is_never_a_measurement": true,
+    "gate_runs_before_the_first_model_call": true,
+    "gate_message_names_the_charge_it_prevents": "charged to the worker",
+    "backup_suffix": ".owi-bench-backup",
+    "a_killed_run_is_healed_by_the_next_one": true,
+    "the_poisoned_round": {
+      "worker": "worker:opus-5/code",
+      "scored": "1/12",
+      "standing_before": "54/72",
+      "leftover_stub": "src/battery_core/capacity.py",
+      "the_one_pass_was_the_stubbed_function": "c_rate_from_current",
+      "ingested": false,
+      "observed_on": "2026-12-22"
+    }
   }
 }
