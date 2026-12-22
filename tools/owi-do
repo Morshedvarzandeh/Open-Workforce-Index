@@ -820,11 +820,18 @@ def run_checklist(home: Path, task: str, output: str, items: list[str],
                   + "\n\nCHECKLIST:\n" + numbered
                   + '\n\nReply with JSON only, one entry per checklist item: '
                   '{"results": [{"item": 1, "pass": true, "why": "short reason"}]}'
-                  '\nUse "pass": null for an item you CANNOT decide from what '
-                  'you were given, and say what is missing in "why". An '
-                  'honest null is right; a false that means "I could not '
-                  'check this" is wrong, because it is charged to the model '
-                  'that did the work.')
+                  '\nUse "pass": null for an item you CANNOT decide. Two '
+                  'things cannot be decided, not one. The first is evidence: '
+                  'what you were given does not say. The second is the item '
+                  'itself: it has no single answer AS ASKED, because it '
+                  'admits more than one defensible reading of the task or the '
+                  'source and the work followed one of them. Say which case '
+                  'it is in "why", and name the missing evidence or both '
+                  'readings. An honest null is right. A false that means "I '
+                  'could not check this", and a false that means "the item is '
+                  'ambiguous and the work took the other reading", are both '
+                  'wrong, because both are charged to the model that did the '
+                  'work.')
         graded = run_worker(home, judge, prompt, timeout=300)
         data = find_json(graded.output) if graded.usable else None
         rows = (data.get("results") if isinstance(data, dict)
@@ -1166,6 +1173,12 @@ def iterate(home: Path, eligible: list, calibration, skill: str, task: str,
             return "accepted", worker
         if verdict == "unrecorded":
             return "unrecorded", worker
+        if verdict in ("unusable checklist", "undecided checklist"):
+            # The checklist, not the worker, is what could not be resolved.
+            # Escalating would buy the same unanswerable question from a more
+            # expensive model, so the ladder stops here. Nothing was recorded
+            # against this worker and nothing will be against the next.
+            return verdict, worker
         if verdict == "missing input":
             # Escalating would hand the same absent material to a more
             # expensive model. Stop, and say what to attach.
@@ -1332,6 +1345,7 @@ def attempt_run(home: Path, worker: str, model: str, skill: str,
                        privacy=privacy, **recorded)
         return ("accepted" if accepted else "rejected"), ""
 
+    unjudgeable = None
     if checklist:
         report = run_checklist(home, task, stdout, checklist, maker_model=model,
                                judge_enabled=inspection["judge"],
@@ -1367,9 +1381,43 @@ def attempt_run(home: Path, worker: str, model: str, skill: str,
             print(f"checklist: {len(unusable)} item(s) are not written in a "
                   f"form that can be checked — fix the checklist, not the "
                   f"output{judged} — your call")
+            unjudgeable = "unusable checklist"
         else:
             print(f"checklist: could not verify every item{judged} — your call")
+            unjudgeable = "undecided checklist"
+        # Which items, and why. A run that ends here used to say only that
+        # something was not verified; the author then had to re-read the whole
+        # checklist to find out what. The notes are already written.
+        for entry in report["items"]:
+            if entry["pass"] is None and not entry.get("sampled"):
+                print(f"  [?] {entry['item']} — {entry['note']}")
 
+    def nobody_to_ask() -> tuple[str, str]:
+        """What to return when the question has no one to answer it."""
+        if unjudgeable == "unusable checklist":
+            print("not recorded — fix the unusable item(s) and run again. "
+                  "Do not answer this with --accepted: the checklist is "
+                  "what is broken, not the work.", file=sys.stderr)
+            return "unusable checklist", ""
+        if unjudgeable == "undecided checklist":
+            print("not recorded — no verdict was reached on every item, so "
+                  "nothing is held against the worker. Rewrite the item(s) "
+                  "above so they have one answer, or supply what the judge "
+                  "said was missing. Do not answer this with --accepted y: "
+                  "that marks your own work accepted.", file=sys.stderr)
+            return "undecided checklist", ""
+        print("not recorded (no answer; use --accepted y|n in scripts)",
+              file=sys.stderr)
+        return "unrecorded", ""
+
+    # Ask only where someone can answer. `input()` on a pipe that is still
+    # open blocks forever, and a run that reaches this line has already paid
+    # a model and printed its verdict, so hanging here loses the whole run.
+    # EOF was the only exit, which covers `cat file | owi-do` and nothing
+    # else: under a supervisor, a socket, or any caller that holds stdin
+    # open, the tool stopped dead with no output and no outcome recorded.
+    if not sys.stdin.isatty():
+        return nobody_to_ask()
     try:
         answer = input("accepted? [y/n] ").strip().lower()
         if answer == "y":
@@ -1383,8 +1431,7 @@ def attempt_run(home: Path, worker: str, model: str, skill: str,
             return "rejected", ""
         print("not recorded (answer y or n next time)", file=sys.stderr)
     except EOFError:
-        print("not recorded (no answer; use --accepted y|n in scripts)",
-              file=sys.stderr)
+        return nobody_to_ask()
     return "unrecorded", ""
 
 

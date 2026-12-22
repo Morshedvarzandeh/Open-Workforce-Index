@@ -1788,5 +1788,85 @@
       }
     ],
     "a_failed_note_never_reads_as_a_pass": true
+  },
+  "ambiguous_item_expectations": {
+    "_why": [
+      "judge_sight_expectations gave the judge a way to say 'I cannot check",
+      "this from what I was given'. It scoped that escape hatch to EVIDENCE:",
+      "the prompt said `null` was for an item you cannot decide 'from what you",
+      "were given', and told the judge to 'say what is missing'.",
+      "",
+      "There is a second thing a judge cannot decide, and the prompt had no",
+      "room for it: an item that has no single answer AS ASKED. The evidence",
+      "is all there; the ITEM admits more than one defensible reading, and the",
+      "work followed one of them. A judge in that position can decide the",
+      "reading the item's author happened to write, so it does not abstain --",
+      "it answers `false`, and a false is charged to the worker.",
+      "",
+      "Two measured rejections went that way on consecutive days, both to",
+      "worker:sonnet-5/extract. On 2026-12-21 the item asked that a declined",
+      "amendment be recorded 'with the chair's reason recorded' when the",
+      "schema the same task stated gave no field to record it in. On",
+      "2026-12-22 the item asked that a lapsed extension's rule_applied 'names",
+      "R3' when R3 supplied the date and R2 applied it, so either rule is a",
+      "defensible answer. Both times the worker's substance was right and the",
+      "item was underspecified. Both stay in the ledger: the ledger is the",
+      "lived record, and nothing here erases a measurement.",
+      "",
+      "The fix is the same shape as the one before it -- widen what the judge",
+      "is allowed to say, do not change what the harness does with a false.",
+      "Blame routing is untouched: an ambiguity null leaves the item",
+      "unchecked, the verdict undecided, and nothing recorded against anyone.",
+      "",
+      "One trap came with it. An undecided run under a script fell through to",
+      "the interactive 'accepted? [y/n]' prompt, hit EOF, and printed 'use",
+      "--accepted y|n in scripts'. Once ambiguity nulls became common that",
+      "advice pointed the author of the ambiguous item straight at marking",
+      "their own work accepted, which is the one thing this project forbids.",
+      "So the no-answer path now names the cause, names the items, and says",
+      "not to reach for --accepted."
+    ],
+    "ambiguity_is_a_null_not_a_false": true,
+    "prompt_must_offer_both_abstentions": [
+      "AS ASKED",
+      "defensible reading"
+    ],
+    "prompt_must_still_offer_the_evidence_abstention": "missing evidence",
+    "undecided_verdict_token": "undecided checklist",
+    "unusable_verdict_token": "unusable checklist",
+    "an_unjudgeable_checklist_never_escalates": true,
+    "an_unjudgeable_run_never_advises_accepting_your_own_work": true,
+    "undecided_items_are_named_with_their_notes": true,
+    "charged_to": [
+      "worker:sonnet-5/extract",
+      "worker:sonnet-5/extract"
+    ],
+    "charged_on": [
+      "2026-12-21",
+      "2026-12-22"
+    ]
+  },
+  "prompt_guard_expectations": {
+    "_why": [
+      "Found by the functional sweep, not in the wild, while adding the first",
+      "test that ever reached the undecided path under a script.",
+      "",
+      "When a checklist reached no verdict, attempt_run fell through to",
+      "`input(\"accepted? [y/n] \")` and relied on EOFError to get out. EOF",
+      "arrives for `cat file | owi-do`, which is how this harness is driven",
+      "every day, so the hole never showed. It does not arrive for a caller",
+      "that holds stdin open -- a socket, a supervisor, a test runner. There",
+      "the tool stopped dead: no output, no outcome, no exit, after it had",
+      "already paid a model and printed the verdict. The sweep hung for ten",
+      "minutes and had to be killed.",
+      "",
+      "A question with nobody to answer it is not a question. The prompt is",
+      "now guarded by sys.stdin.isatty(), and both that guard and EOF take",
+      "the same non-interactive path, so the two can never drift apart."
+    ],
+    "ask_only_when_a_human_can_answer": true,
+    "guard": "sys.stdin.isatty()",
+    "guard_and_eof_share_one_path": "nobody_to_ask",
+    "a_paid_run_never_blocks_on_a_prompt": true
   }
 }

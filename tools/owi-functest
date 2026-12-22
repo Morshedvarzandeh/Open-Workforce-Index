@@ -500,6 +500,36 @@ def group_blame_end_to_end(sweep: Sweep) -> None:
         sweep.expect("all-plumbing runs report no measurement",
                      verdict, "no measurement")
 
+        # A checklist that cannot be judged is the author's problem, not the
+        # worker's. Escalating buys the same unanswerable question from a
+        # dearer model, so the ladder stops -- and the run must not come back
+        # as "unrecorded", which the exit code reads as success.
+        (home / "runners.json").write_text(json.dumps({
+            "gpt-5-mini": "echo the thermal margin held",
+            "gpt-5": "echo the thermal margin held",
+        }))
+        verdict, worker = owi_do.iterate(
+            home, eligible, [], "skill:text-editing",
+            "functest unusable probe", "",
+            ["contains:thermal", "regex"], args, explicit=True)
+        sweep.expect("an unusable item stops the run, naming the checklist",
+                     verdict, "unusable checklist")
+        sweep.expect("  and it does not escalate to the dearer rung",
+                     worker, "worker:gpt-5-mini/text")
+
+        # The same for an item nobody could reach a verdict on: unchecked, so
+        # undecided, so nothing recorded -- and the run says which it was.
+        verdict, worker = owi_do.iterate(
+            home, eligible, [], "skill:text-editing",
+            "functest undecided probe", "",
+            ["contains:thermal",
+             "the margin is defensible on either reading"], args,
+            explicit=True)
+        sweep.expect("an item with no verdict stops the run as undecided",
+                     verdict, "undecided checklist")
+        sweep.expect("  and it does not escalate either",
+                     worker, "worker:gpt-5-mini/text")
+
 
 def group_inspection(sweep: Sweep) -> None:
     sweep.start("lean inspection — full while qualifying, sampled once earned")

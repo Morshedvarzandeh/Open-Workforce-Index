@@ -858,6 +858,106 @@ def run(no_cargo: bool) -> int:
                         report["verdict"] != "rejected",
                         "the harness's blindness would be the model's record")
 
+    ambiguous = frozen.get("ambiguous_item_expectations")
+    if ambiguous:
+        # The abstention before this one covered missing evidence. An item
+        # that has all its evidence and still has no single answer -- because
+        # the item itself admits two readings -- had no route but `false`, and
+        # a false is charged to the worker. Twice, on consecutive days.
+        print("\nambiguous items (an item with two answers is not a failure)")
+        seen: dict = {}
+
+        class _Reply:
+            def __init__(self, text: str) -> None:
+                self.output, self.usable = text, True
+                self.usage, self.stderr, self.detail = {}, "", ""
+
+        real_judge_for = owi_do.judge_model_for
+        real_run_worker = owi_do.run_worker
+        try:
+            owi_do.judge_model_for = lambda home, maker, privacy: "judge:test"
+            owi_do.run_worker = lambda home, model, prompt, timeout=300: (
+                seen.__setitem__("prompt", prompt)
+                or _Reply(json.dumps({"results": [
+                    {"item": 1, "pass": None,
+                     "why": "the item admits two readings: R2 applied the "
+                            "date and R3 supplied it"}]})))
+            report = owi_do.run_checklist(
+                Path("/tmp"), "extract the register", "SOME OUTPUT",
+                ["its rule_applied names R3"], maker_model="worker:test",
+                source="R3. An extension replaces the due date for R2.")
+        finally:
+            owi_do.judge_model_for = real_judge_for
+            owi_do.run_worker = real_run_worker
+
+        prompt = seen.get("prompt", "")
+        for phrase in ambiguous["prompt_must_offer_both_abstentions"]:
+            suite.check(f"the prompt names the second abstention: {phrase!r}",
+                        phrase in prompt,
+                        "a judge that can decide the author's reading will "
+                        "answer false, and a false is charged to the worker")
+        suite.check("  the evidence abstention is still offered",
+                    ambiguous["prompt_must_still_offer_the_evidence_abstention"]
+                    in prompt, "widening it must not replace it")
+        entry = report["items"][0]
+        if ambiguous["ambiguity_is_a_null_not_a_false"]:
+            suite.check("an ambiguity null leaves the item unchecked",
+                        entry["pass"] is None, f"got pass={entry['pass']!r}")
+            suite.check("  so the verdict is undecided, not rejected",
+                        report["verdict"] == "undecided",
+                        f"got {report['verdict']!r}")
+            suite.check("  and the judge's two readings are kept",
+                        "two readings" in entry["note"],
+                        f"note {entry['note']!r}")
+
+        # The trap that came with the fix: an undecided run under a script
+        # used to be told to use --accepted y|n, which for an ambiguous item
+        # means marking your own work accepted.
+        source = (TOOLS / "owi-do").read_text()
+        if ambiguous["an_unjudgeable_run_never_advises_accepting_your_own_work"]:
+            suite.check("the no-answer path says not to reach for --accepted",
+                        "that marks your own work accepted" in source,
+                        "the advice pointed at the forbidden action")
+        for token in (ambiguous["undecided_verdict_token"],
+                      ambiguous["unusable_verdict_token"]):
+            suite.check(f"an unjudgeable run returns {token!r}",
+                        f'return "{token}", ""' in source,
+                        "it returned 'unrecorded', which exits 0")
+        if ambiguous["an_unjudgeable_checklist_never_escalates"]:
+            suite.check("  and iterate stops rather than escalating",
+                        'verdict in ("unusable checklist", '
+                        '"undecided checklist")' in source,
+                        "a more expensive model cannot answer an "
+                        "unanswerable question")
+        if ambiguous["undecided_items_are_named_with_their_notes"]:
+            suite.check("  the undecided items are named, not just counted",
+                        'print(f"  [?] {entry[\'item\']} — {entry[\'note\']}")'
+                        in source,
+                        "the author had to re-read the checklist to find out")
+
+    guard = frozen.get("prompt_guard_expectations")
+    if guard:
+        # A question with nobody to answer it is not a question. EOF was the
+        # only way out of the accepted? prompt, so a caller holding stdin
+        # open hung the tool after it had already paid for the work.
+        print("\nprompt guard (never block a paid run on a question)")
+        source = (TOOLS / "owi-do").read_text()
+        if guard["ask_only_when_a_human_can_answer"]:
+            suite.check("the prompt is guarded by a terminal check",
+                        f"if not {guard['guard']}:" in source,
+                        "input() on an open pipe never returns")
+        suite.check("  the guard and EOF take the same path",
+                    source.count(f"return {guard['guard_and_eof_share_one_path']}()")
+                    == 2,
+                    "two exits that can drift apart")
+        if guard["a_paid_run_never_blocks_on_a_prompt"]:
+            before = source.index("def nobody_to_ask()")
+            after = source.index('answer = input("accepted? [y/n] ")')
+            suite.check("  and the guard is reached before the prompt",
+                        before < after and
+                        source.index(f"if not {guard['guard']}:") < after,
+                        "the prompt would run first")
+
     repair = frozen.get("splice_repair_expectations")
     if repair:
         # Eleven paid attempts were thrown away as unparseable; ten of them
