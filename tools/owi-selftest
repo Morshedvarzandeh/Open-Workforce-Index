@@ -935,6 +935,130 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    jerr = frozen.get("judge_error_expectations")
+    if jerr:
+        # A correct answer was rejected because the judge mis-multiplied, in
+        # a report where the mechanical checks had already confirmed the very
+        # numbers it called wrong.
+        print("\njudge error (one judge's slip is not a worker's record)")
+        math = jerr["the_arithmetic"]
+        suite.check("the arithmetic the judge got wrong is still wrong",
+                    abs(math["lb"] * math["factor"] - math["correct"]) < 1e-6
+                    and abs(math["judge_claimed"] - math["correct"]) > 0.4,
+                    f"{math['lb']} * {math['factor']} = "
+                    f"{math['lb'] * math['factor']}")
+
+        asked: list = []
+
+        class _Reply:
+            def __init__(self, text: str) -> None:
+                self.output, self.usable = text, True
+                self.usage, self.stderr, self.detail = {}, "", ""
+
+        def _replies(*payloads):
+            queue = list(payloads)
+
+            def _run(home, model, prompt, timeout=300):
+                asked.append((model, prompt))
+                return _Reply(json.dumps(
+                    {"results": queue.pop(0) if queue else []}))
+            return _run
+
+        real_judge_for = owi_do.judge_model_for
+        real_another = owi_do.another_judge_for
+        real_run_worker = owi_do.run_worker
+
+        def _run_with(replies, second):
+            try:
+                owi_do.judge_model_for = (
+                    lambda home, maker, privacy: "judge:first")
+                owi_do.another_judge_for = (
+                    lambda home, exclude, privacy="private_metadata": second)
+                owi_do.run_worker = replies
+                return owi_do.run_checklist(
+                    Path("/tmp"), "convert the masses",
+                    "MOD-B 410.5 kg, gross 946.9 kg",
+                    ["contains:410.5", "every mass is given to one decimal"],
+                    maker_model="worker:test", source="MOD-B 905 lb")
+            finally:
+                owi_do.judge_model_for = real_judge_for
+                owi_do.another_judge_for = real_another
+                owi_do.run_worker = real_run_worker
+
+        # The first judge fails the prose item; the second does not.
+        asked.clear()
+        report = _run_with(
+            _replies([{"item": 1, "pass": False, "why": "905 lb is 410.0 kg"}],
+                     [{"item": 1, "pass": True, "why": "905 lb is 410.5 kg"}]),
+            "judge:second")
+        prose = report["items"][1]
+        if jerr["the_judge_sees_what_mechanics_settled"]:
+            suite.check("the judge is shown what the mechanics settled",
+                        jerr["settled_heading"] in asked[0][1],
+                        "it re-derives the same facts and sometimes slips")
+            suite.check("  and told its reasoning loses to them",
+                        jerr["mechanics_outrank_the_judges_reasoning"]
+                        in asked[0][1],
+                        "a finding it may contradict is no guard at all")
+            suite.check("  the settled findings name the passing check",
+                        'contains "410.5"' in asked[0][1],
+                        "the exact string it called wrong")
+        if jerr["a_failure_needs_a_second_judge"]:
+            suite.check("a failed item is put to a second, different judge",
+                        len(asked) == 2 and asked[1][0] == "judge:second",
+                        f"judges asked: {[model for model, _ in asked]}")
+            suite.check("  and only the failed item goes to it",
+                        asked[1][1].count("every mass is given") >= 1
+                        and "1. every mass is given" in asked[1][1],
+                        "re-judging the passes costs twice for nothing")
+        if jerr["a_disagreement_is_unchecked_not_charged"]:
+            suite.check("a disagreement leaves the item unchecked",
+                        prose["pass"] is None, f"got {prose['pass']!r}")
+            suite.check("  so the verdict is not rejected",
+                        report["verdict"] != "rejected",
+                        f"got {report['verdict']!r}")
+            suite.check("  and the note names both judges",
+                        "judge:first" in prose["note"]
+                        and "judge:second" in prose["note"],
+                        f"note {prose['note']!r}")
+
+        # When the second judge agrees, the failure stands.
+        asked.clear()
+        report = _run_with(
+            _replies([{"item": 1, "pass": False, "why": "it is 410.0 kg"}],
+                     [{"item": 1, "pass": False, "why": "agreed, 410.0"}]),
+            "judge:second")
+        prose = report["items"][1]
+        suite.check("two judges agreeing keeps the failure",
+                    prose["pass"] is False
+                    and report["verdict"] == "rejected",
+                    f"got {prose['pass']!r} / {report['verdict']!r}")
+        suite.check("  and the note says who confirmed it",
+                    "confirmed by judge:second" in prose["note"],
+                    f"note {prose['note']!r}")
+
+        # With nobody to confirm, the failure stands but is marked.
+        asked.clear()
+        report = _run_with(
+            _replies([{"item": 1, "pass": False, "why": "it is 410.0 kg"}]),
+            None)
+        prose = report["items"][1]
+        suite.check("an unconfirmable failure says so",
+                    "unconfirmed" in prose["note"],
+                    f"note {prose['note']!r}")
+        suite.check("  and no second judge was invented",
+                    len(asked) == 1,
+                    f"judges asked: {[model for model, _ in asked]}")
+
+        # An acceptance costs one judge, not two.
+        asked.clear()
+        _run_with(_replies([{"item": 1, "pass": True, "why": "all to 1 dp"}]),
+                  "judge:second")
+        if jerr["an_acceptance_still_needs_only_one"]:
+            suite.check("an acceptance is not re-judged",
+                        len(asked) == 1,
+                        f"judges asked: {[model for model, _ in asked]}")
+
     gate = frozen.get("baseline_gate_expectations")
     if gate:
         # A dirty working tree fails every task and charges every failure to

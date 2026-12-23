@@ -1947,5 +1947,55 @@
       "ingested": false,
       "observed_on": "2026-12-22"
     }
+  },
+  "judge_error_expectations": {
+    "_why": [
+      "A text-editing answer was correct and was rejected anyway. The judge's",
+      "reason: 'MOD-B conversion is wrong: 905 lb x 0.45359237 kg/lb =",
+      "410.00149085 kg -> 410.0 kg (not 410.5 kg). Gross mass should be 946.4",
+      "kg, not 946.9 kg.' It is 410.50109485. The judge mis-multiplied and",
+      "charged worker:sonnet-5/text for it.",
+      "",
+      "The damning part is what else was in that same report. Twelve",
+      "mechanical checks had passed on that same text, `contains:410.5` and",
+      "`contains:946.9` among them, and the next judged item passed with the",
+      "gross mass accepted. The harness already held the answer, exactly, and",
+      "let a judge's arithmetic override it. The same judge accepted 410.5 on",
+      "the next attempt, so it was a slip, not a position.",
+      "",
+      "This is the third distinct way a single judge's own error has become a",
+      "worker's permanent record: blind to the source material (4 outcomes,",
+      "2026-12-11), unable to abstain on an item with two readings (2",
+      "outcomes, 2026-12-21 and 2026-12-22), and now plain arithmetic (1",
+      "outcome, 2026-12-23). The pattern is the single point of failure, not",
+      "the arithmetic.",
+      "",
+      "Two guards. The judge is now shown what the mechanical checks settled",
+      "on this very output and told that its reasoning loses to them -- the",
+      "same remedy as showing it the source. And a FAILURE, which is the",
+      "expensive irreversible claim, goes to a second, different judge; an",
+      "item the two disagree about is left unchecked rather than charged. An",
+      "acceptance still rests on one judge, because an acceptance that is",
+      "wrong costs a re-run and a rejection that is wrong costs a model its",
+      "record."
+    ],
+    "the_judge_sees_what_mechanics_settled": true,
+    "settled_heading": "ALREADY VERIFIED MECHANICALLY ON THIS OUTPUT",
+    "mechanics_outrank_the_judges_reasoning": "your reasoning is what is wrong",
+    "a_failure_needs_a_second_judge": true,
+    "a_disagreement_is_unchecked_not_charged": true,
+    "an_acceptance_still_needs_only_one": true,
+    "the_arithmetic": {
+      "lb": 905,
+      "factor": 0.45359237,
+      "correct": 410.50109485,
+      "judge_claimed": 410.00149085
+    },
+    "charged_to": [
+      "worker:sonnet-5/text"
+    ],
+    "charged_on": [
+      "2026-12-23"
+    ]
   }
 }

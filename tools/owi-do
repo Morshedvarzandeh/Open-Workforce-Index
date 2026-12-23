@@ -686,6 +686,19 @@ def judge_model_for(home: Path, exclude: str | None,
                  and resolve_runner(home, m)), None)
 
 
+def another_judge_for(home: Path, exclude: set[str],
+                      privacy: str = "private_metadata") -> str | None:
+    """The cheapest cleared judge that is none of `exclude`.
+
+    judge_model_for excludes one model, the maker. Confirming a failure needs
+    to exclude the maker AND the judge that failed it, because the point is a
+    second opinion from somewhere else.
+    """
+    return next((m for m in helper_order(home, JUDGE_ORDER)
+                 if m not in exclude and cleared(home, m, privacy)
+                 and resolve_runner(home, m)), None)
+
+
 def writer_model_for(home: Path,
                      privacy: str = "private_metadata") -> str | None:
     return next((m for m in helper_order(home, WRITER_ORDER)
@@ -804,8 +817,6 @@ def run_checklist(home: Path, task: str, output: str, items: list[str],
     judge = (judge_model_for(home, maker_model, privacy) if pending
              else None)
     if pending and judge:
-        numbered = "\n".join(f"{position}. {entry['item']}"
-                             for position, entry in enumerate(pending, start=1))
         given = ""
         if source:
             clipped = source[:8000]
@@ -813,30 +824,62 @@ def run_checklist(home: Path, task: str, output: str, items: list[str],
                      + ("\n[...truncated; judge only what you can see, and say "
                         "so if an item needs the rest]"
                         if len(source) > len(clipped) else ""))
-        prompt = ("You are verifying another model's work. Judge strictly; a "
-                  "vague or partial answer fails.\n\nTASK:\n" + task[:4000]
-                  + given
-                  + "\n\nOUTPUT TO JUDGE:\n" + output[:12000]
-                  + "\n\nCHECKLIST:\n" + numbered
-                  + '\n\nReply with JSON only, one entry per checklist item: '
-                  '{"results": [{"item": 1, "pass": true, "why": "short reason"}]}'
-                  '\nUse "pass": null for an item you CANNOT decide. Two '
-                  'things cannot be decided, not one. The first is evidence: '
-                  'what you were given does not say. The second is the item '
-                  'itself: it has no single answer AS ASKED, because it '
-                  'admits more than one defensible reading of the task or the '
-                  'source and the work followed one of them. Say which case '
-                  'it is in "why", and name the missing evidence or both '
-                  'readings. An honest null is right. A false that means "I '
-                  'could not check this", and a false that means "the item is '
-                  'ambiguous and the work took the other reading", are both '
-                  'wrong, because both are charged to the model that did the '
-                  'work.')
-        graded = run_worker(home, judge, prompt, timeout=300)
-        data = find_json(graded.output) if graded.usable else None
-        rows = (data.get("results") if isinstance(data, dict)
-                else data if isinstance(data, list) else []) or []
-        verdicts = {row.get("item"): row for row in rows if isinstance(row, dict)}
+
+        # What the mechanical checks have already settled about THIS output.
+        # A judge that cannot see them will re-derive the same facts in its
+        # head and sometimes get them wrong: one rejection was charged to
+        # worker:sonnet-5/text for "MOD-B conversion is wrong: 905 lb x
+        # 0.45359237 = 410.00149085" -- it is 410.50109485 -- in a report
+        # where `contains:410.5` and `contains:946.9` had both just passed on
+        # the same text. The harness held the answer and let a slip override
+        # it. Showing the findings is the same remedy as showing the source.
+        decided = [entry for entry in results
+                   if entry["pass"] is not None and entry["kind"] != "unusable"]
+        settled = ""
+        if decided:
+            settled = ("\n\nALREADY VERIFIED MECHANICALLY ON THIS OUTPUT "
+                       "(exact, not opinion — do not contradict these):\n"
+                       + "\n".join(
+                           f"- {entry['note']}" for entry in decided[:40])
+                       + "\nIf your reasoning disagrees with one of these, "
+                         "your reasoning is what is wrong. Answer null and "
+                         "say which finding you could not reconcile.")
+
+        def ask(model: str, items: list[dict]) -> dict:
+            """One judge's verdicts on `items`, keyed by 1-based position."""
+            numbered = "\n".join(f"{position}. {entry['item']}"
+                                  for position, entry in enumerate(items,
+                                                                   start=1))
+            prompt = ("You are verifying another model's work. Judge "
+                      "strictly; a vague or partial answer fails."
+                      "\n\nTASK:\n" + task[:4000]
+                      + given
+                      + "\n\nOUTPUT TO JUDGE:\n" + output[:12000]
+                      + settled
+                      + "\n\nCHECKLIST:\n" + numbered
+                      + '\n\nReply with JSON only, one entry per checklist '
+                      'item: {"results": [{"item": 1, "pass": true, "why": '
+                      '"short reason"}]}'
+                      '\nUse "pass": null for an item you CANNOT decide. Two '
+                      'things cannot be decided, not one. The first is '
+                      'evidence: what you were given does not say. The second '
+                      'is the item itself: it has no single answer AS ASKED, '
+                      'because it admits more than one defensible reading of '
+                      'the task or the source and the work followed one of '
+                      'them. Say which case it is in "why", and name the '
+                      'missing evidence or both readings. An honest null is '
+                      'right. A false that means "I could not check this", '
+                      'and a false that means "the item is ambiguous and the '
+                      'work took the other reading", are both wrong, because '
+                      'both are charged to the model that did the work.')
+            graded = run_worker(home, model, prompt, timeout=300)
+            data = find_json(graded.output) if graded.usable else None
+            rows = (data.get("results") if isinstance(data, dict)
+                    else data if isinstance(data, list) else []) or []
+            return {row.get("item"): row
+                    for row in rows if isinstance(row, dict)}
+
+        verdicts = ask(judge, pending)
         for position, entry in enumerate(pending, start=1):
             row = verdicts.get(position)
             if row is None:
@@ -853,6 +896,38 @@ def run_checklist(home: Path, task: str, output: str, items: list[str],
                 entry["note"] = ("judge could not decide: "
                                  + (str(row.get("why", ""))[:160]
                                     or "no reason given"))
+
+        # A failure is the expensive, irreversible claim: it moves a
+        # posterior and enters the prevention memory as a lesson about the
+        # model. An acceptance can rest on one judge; a charge should not.
+        # Three times now a single judge's own error became a worker's
+        # permanent record -- blind to the source (4 outcomes), unable to
+        # abstain on an ambiguous item (2), and plain bad arithmetic (1) --
+        # so a failure is put to a second, different judge, and an item the
+        # two disagree about is left unchecked rather than charged.
+        failed_items = [entry for entry in pending if entry["pass"] is False]
+        if failed_items:
+            second = another_judge_for(home, {maker_model, judge}, privacy)
+            if second is None:
+                for entry in failed_items:
+                    entry["note"] += " [unconfirmed: no second judge]"
+            else:
+                confirmed = ask(second, failed_items)
+                for position, entry in enumerate(failed_items, start=1):
+                    row = confirmed.get(position)
+                    agrees = (isinstance(row, dict)
+                              and row.get("pass") is False)
+                    if agrees:
+                        entry["note"] += f" [confirmed by {second}]"
+                        continue
+                    entry["pass"] = None
+                    why = (str(row.get("why", ""))[:120]
+                           if isinstance(row, dict) else "")
+                    entry["note"] = (
+                        f"judges disagreed — {judge} failed it ("
+                        + entry["note"][:90] + f") and {second} did not"
+                        + (f": {why}" if why else "")
+                        + "; left unchecked rather than charged")
 
     if pending and judge is None:
         # Distinguish "nobody is allowed to look at this" from "nobody is
