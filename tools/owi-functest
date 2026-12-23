@@ -519,12 +519,20 @@ def group_blame_end_to_end(sweep: Sweep) -> None:
 
         # The same for an item nobody could reach a verdict on: unchecked, so
         # undecided, so nothing recorded -- and the run says which it was.
-        verdict, worker = owi_do.iterate(
-            home, eligible, [], "skill:text-editing",
-            "functest undecided probe", "",
-            ["contains:thermal",
-             "the margin is defensible on either reading"], args,
-            explicit=True)
+        # The judge is forced absent. Written without that, this case asked
+        # a REAL model whether a prose item held: it answered "no verdict" on
+        # 22 Dec and "pass" on 23 Dec, so the sweep was both non-deterministic
+        # and quietly spending money on every run.
+        real_judge_for = owi_do.judge_model_for
+        try:
+            owi_do.judge_model_for = lambda home, maker, privacy: None
+            verdict, worker = owi_do.iterate(
+                home, eligible, [], "skill:text-editing",
+                "functest undecided probe", "",
+                ["contains:thermal", "no judge can reach this one"], args,
+                explicit=True)
+        finally:
+            owi_do.judge_model_for = real_judge_for
         sweep.expect("an item with no verdict stops the run as undecided",
                      verdict, "undecided checklist")
         sweep.expect("  and it does not escalate either",

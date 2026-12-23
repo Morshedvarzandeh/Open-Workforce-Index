@@ -935,6 +935,70 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    hermetic = frozen.get("hermetic_sweep_expectations")
+    if hermetic:
+        # A sweep case that asked a real model what it thought. It cost money
+        # on every run and answered differently on consecutive days.
+        print("\nhermetic sweep (a test must not ask a model's opinion)")
+        sweep_source = (TOOLS / "owi-functest").read_text()
+        if hermetic["the_sweep_never_calls_a_live_model"]:
+            suite.check("the undecided case forces the judge absent",
+                        hermetic["judge_is_forced_absent_in_the_undecided_case"]
+                        in sweep_source,
+                        "resolve_runner finds the installed CLI")
+            suite.check("  and restores it afterwards",
+                        "owi_do.judge_model_for = real_judge_for"
+                        in sweep_source,
+                        "a patched global leaks into every later case")
+
+    prose = frozen.get("leading_prose_repair_expectations")
+    if prose:
+        # A sentence at column zero above a complete body. Two captures in
+        # one round, both correct work thrown away as unparseable.
+        print("\nleading prose (a sentence above the body is not an answer)")
+        bench_loader = importlib.machinery.SourceFileLoader(
+            "run_bench_for_prose", str(TOOLS / "run_bench.py"))
+        bench = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader("run_bench_for_prose",
+                                            bench_loader))
+        sys.modules["run_bench_for_prose"] = bench
+        bench_loader.exec_module(bench)
+
+        lead = prose["captured_leads"][0]
+        body = f"{lead}, so here it is.\n\n    x = 1\n    return x\n"
+        mended = bench.strip_leading_prose(body)
+        suite.check("the lead sentence is dropped",
+                    mended.startswith("    x = 1"), f"got {mended[:40]!r}")
+        suite.check("  and the body below it is untouched",
+                    "    return x" in mended, f"got {mended!r}")
+
+        if prose["prose_with_no_body_is_still_unrepairable"]:
+            suite.check("prose with nothing indented under it matches nothing",
+                        bench.strip_leading_prose(
+                            f"{lead}. I will describe it instead.") == "",
+                        "a reply with no body is not an answer to repair")
+        suite.check("a body that already starts indented is left alone",
+                    bench.strip_leading_prose("    x = 1\n    return x") == "",
+                    "nothing to drop")
+        suite.check("  and a lead that is real code is left to the other "
+                    "repair",
+                    bench.repair_first_line_indent("x = 1\n    return x")
+                    != "",
+                    "the indent repair owns that shape")
+
+        source = (TOOLS / "run_bench.py").read_text()
+        if prose["tried_after_the_indent_repair"]:
+            suite.check("the indent repair is tried first",
+                        source.index("repair_first_line_indent, "
+                                     '"first_line_indent"')
+                        < source.index(f'strip_leading_prose, '
+                                       f'"{prose["repair_label"]}"'),
+                        "the repair that keeps a line goes first")
+        round_ = prose["the_round"]
+        suite.check("the round it cost was not ingested",
+                    round_["ingested"] is False,
+                    "a discarded answer is not a measurement")
+
     jerr = frozen.get("judge_error_expectations")
     if jerr:
         # A correct answer was rejected because the judge mis-multiplied, in

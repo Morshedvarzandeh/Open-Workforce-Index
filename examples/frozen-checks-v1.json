@@ -1997,5 +1997,70 @@
     "charged_on": [
       "2026-12-23"
     ]
+  },
+  "leading_prose_repair_expectations": {
+    "_why": [
+      "splice_repair_expectations mends a first line that lost its indent. Its",
+      "own docstring noted the one capture it could not mend: a November reply",
+      "that was prose, with no body under it. That stayed unrepairable, which",
+      "was right.",
+      "",
+      "On 2026-12-23 a different thing appeared, twice in one round from",
+      "sonnet-5: a prose sentence at column zero with a COMPLETE, correctly",
+      "indented body underneath it. Spliced whole, neither file parsed, and",
+      "the error came from the prose, not the code -- `invalid character",
+      "'\\u2014' (U+2014)` on one, an unterminated string on the other. Both",
+      "were charged to the worker as did_not_parse.",
+      "",
+      "They were not failures. Dropping the lead line and re-splicing, both",
+      "bodies compile and both pass the whole 8051-test suite. The round read",
+      "9/12 and was really 11/12; the two outcomes were not ingested.",
+      "",
+      "So this is a separate repair, not a looser version of the other one:",
+      "there the first line is code and is put back on the ladder, here it is",
+      "not code and is removed. The indent repair runs first because it",
+      "preserves a line, and dropping one is the last resort. Prose with",
+      "nothing indented beneath it still matches nothing, and a reply that is",
+      "prose all the way down still fails to compile, so the compile check",
+      "stays the only thing that decides."
+    ],
+    "tried_after_the_indent_repair": true,
+    "repair_label": "leading_prose",
+    "captured_leads": [
+      "No need to run anything further",
+      "No repo files exist in this environment"
+    ],
+    "both_mended_bodies_passed_the_suite": true,
+    "prose_with_no_body_is_still_unrepairable": true,
+    "the_round": {
+      "worker": "worker:sonnet-5/code",
+      "read_as": "9/12",
+      "actually": "11/12",
+      "ingested": false,
+      "observed_on": "2026-12-23"
+    }
+  },
+  "hermetic_sweep_expectations": {
+    "_why": [
+      "A case added to the functional sweep on 2026-12-22 -- 'an item with no",
+      "verdict stops the run as undecided' -- built a temp home whose",
+      "runners.json mapped gpt-5 and gpt-5-mini to `echo`, and assumed that",
+      "left no judge. It did not. judge_model_for walks JUDGE_ORDER and",
+      "resolve_runner finds the real claude CLI installed on the machine, so",
+      "the case asked a LIVE model whether a prose item held.",
+      "",
+      "It answered 'no verdict' on the 22nd and 'pass' on the 23rd, so the",
+      "sweep was non-deterministic and had been quietly billing a model on",
+      "every run. The tell was in plain sight and went unread: the sweep took",
+      "over ten minutes. With the judge forced absent it takes thirteen",
+      "seconds.",
+      "",
+      "A functional sweep decides whether the tools work. It must not depend",
+      "on what a model happens to say, and it must not cost anything to run."
+    ],
+    "the_sweep_never_calls_a_live_model": true,
+    "judge_is_forced_absent_in_the_undecided_case": "judge_model_for = lambda",
+    "runtime_before_seconds": 600,
+    "runtime_after_seconds": 13
   }
 }

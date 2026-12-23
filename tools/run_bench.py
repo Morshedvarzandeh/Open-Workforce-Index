@@ -142,6 +142,46 @@ def splice(original: str, start_line: int, end_line: int, replacement: str) -> s
     return "".join(lines[: start_line - 1] + [body] + lines[end_line:])
 
 
+def strip_leading_prose(body: str) -> str:
+    """Drop a reply's opening sentence when an indented body follows it.
+
+    A second shape, seen twice in one round on 2026-12-23 from sonnet-5:
+    line one is prose at column zero -- "No need to run anything further -- I'll
+    write the implementation directly based on the stated contract." and "No
+    repo files exist in this environment, so I'll write the function body
+    directly from the contract." -- and underneath it sits a complete,
+    correctly indented body. Spliced whole, the file does not parse, and the
+    reported error is from the prose: `invalid character '\u2014' (U+2014)`.
+    Both bodies were otherwise fine.
+
+    This is not the same shape as a short first line, which is why it is a
+    separate repair rather than a looser version of that one: there the first
+    line is code and is put back on the ladder, here it is not code and is
+    removed. The earliest capture of the prose shape, in November, had prose
+    and NO body under it; that one is unrepairable and must stay so, which
+    is exactly what the compile check decides.
+
+    Only lines at column zero before the first indented line go. Returns ""
+    when the shape does not match -- nothing indented below, or the body
+    already starts indented. As with every repair here, the caller keeps the
+    result only if the spliced file then compiles, so a reply that is prose
+    all the way down is still an unusable answer.
+    """
+    lines = body.split("\n")
+    first_indented = next(
+        (n for n, line in enumerate(lines)
+         if line.strip() and line[:1] in " \t"), None)
+    if first_indented is None or first_indented == 0:
+        return ""
+    # Everything above it must be unindented; a blank line is not a problem.
+    if any(line.strip() and line[:1] not in " \t"
+           for line in lines[first_indented:]):
+        pass  # later unindented lines are fine; only the lead is examined
+    if not any(line.strip() for line in lines[:first_indented]):
+        return ""
+    return "\n".join(lines[first_indented:])
+
+
 def repair_first_line_indent(body: str) -> str:
     """Restore a first line's indent from the base the rest of the body sets.
 
@@ -301,10 +341,16 @@ def run_task(
         try:
             compile(spliced, str(path), "exec")
         except SyntaxError:
-            # Before calling this an unusable answer, try the one repair the
-            # evidence supports, and keep it only if it makes the file parse.
-            mended = repair_first_line_indent(body.rstrip("\n"))
-            if mended:
+            # Before calling this an unusable answer, try the repairs the
+            # evidence supports, each kept only if it makes the file parse.
+            # Order matters: the indent repair PUTS A LINE BACK and the prose
+            # repair REMOVES one, so the repair that preserves code is tried
+            # first and the one that discards a line is the last resort.
+            for mend, label in ((repair_first_line_indent, "first_line_indent"),
+                                (strip_leading_prose, "leading_prose")):
+                mended = mend(body.rstrip("\n"))
+                if not mended:
+                    continue
                 candidate = splice(
                     original,
                     task["patch"]["start_line"],
@@ -314,11 +360,11 @@ def run_task(
                 try:
                     compile(candidate, str(path), "exec")
                 except SyntaxError:
-                    pass
-                else:
-                    spliced = candidate
-                    path.write_text(spliced)
-                    repaired = "first_line_indent"
+                    continue
+                spliced = candidate
+                path.write_text(spliced)
+                repaired = label
+                break
         try:
             compile(spliced, str(path), "exec")
         except SyntaxError as error:
