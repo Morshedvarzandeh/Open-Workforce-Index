@@ -935,6 +935,42 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    preflight = frozen.get("checklist_preflight_expectations")
+    if preflight:
+        # Whether an item can be checked is decided by the item, so it can be
+        # decided before a model is paid. It was not, and a mistyped regex
+        # cost a whole run to find out.
+        print("\nchecklist pre-flight (a broken item costs nothing to find)")
+        if preflight["unusable_is_decided_by_the_item_alone"]:
+            # The middle-of-pattern flag is the shape that actually cost a
+            # run. Consecutive LEADING flag groups, `(?s)(?i)bad`, are legal
+            # Python and must not be called broken -- the first draft of this
+            # check assumed otherwise and the suite caught it.
+            broken = owi_do.unusable_items([
+                "contains:fine", r"regex:(?s)\A(?!.*(?i)oops)",
+                "regex:(?s)(?i)fine", "min-words:lots", "regex",
+                "a judged item"])
+            found = {item for item, _ in broken}
+            suite.check("every unusable form is found without an output",
+                        found == {r"regex:(?s)\A(?!.*(?i)oops)",
+                                  "min-words:lots", "regex"},
+                        f"found {found}")
+            suite.check("  and legal leading flags are not called broken",
+                        "regex:(?s)(?i)fine" not in found, f"found {found}")
+            suite.check("  and a usable item is not called broken",
+                        "contains:fine" not in found, f"found {found}")
+            suite.check("  nor is a judged one",
+                        "a judged item" not in found, f"found {found}")
+        source = (TOOLS / "owi-do").read_text()
+        if preflight["refused_before_any_model_runs"]:
+            suite.check("the refusal happens before iterate is called",
+                        source.index("broken = unusable_items(checklist)")
+                        < source.index("verdict, _ = iterate("),
+                        "it would check after paying")
+            suite.check("  and says nothing was spent",
+                        "nothing was run and nothing was spent" in source,
+                        "the author needs to know the run did not cost")
+
     hermetic = frozen.get("hermetic_sweep_expectations")
     if hermetic:
         # A sweep case that asked a real model what it thought. It cost money

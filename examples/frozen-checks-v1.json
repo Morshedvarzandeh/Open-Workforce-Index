@@ -2062,5 +2062,33 @@
     "judge_is_forced_absent_in_the_undecided_case": "judge_model_for = lambda",
     "runtime_before_seconds": 600,
     "runtime_after_seconds": 13
+  },
+  "checklist_preflight_expectations": {
+    "_why": [
+      "unusable_check_expectations made a mis-written mechanical item say so",
+      "instead of quietly becoming a judgement item. It said so too late.",
+      "",
+      "The first mistyped regex after that went in cost a full worker call to",
+      "discover. Three items of one checklist carried `(?i)` in the middle of",
+      "the pattern -- Python has refused that since 3.11 -- and the run",
+      "reached the checklist only after the work had been bought and the",
+      "judge had been paid for the rest. The verdict was correct and the",
+      "message was clear; the money was already gone.",
+      "",
+      "Whether an item is unusable is decided by the ITEM. check_item never",
+      "looks at the output to reach that verdict: a regex that will not",
+      "compile, a min-words with no number, a bare `contains`. So it can be",
+      "answered before anything runs, which is what points_at_missing_material",
+      "already does for a task that points at material nobody piped in -- the",
+      "same failure, caught one step earlier and for free.",
+      "",
+      "Only an explicit checklist is pre-flighted. An auto-written one comes",
+      "from a model and is cleaned on its own path."
+    ],
+    "unusable_is_decided_by_the_item_alone": true,
+    "refused_before_any_model_runs": true,
+    "exit_code": 1,
+    "the_cost_it_saves": "one worker call plus a judge call per mistyped item",
+    "observed_on": "2026-12-24"
   }
 }

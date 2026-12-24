@@ -776,6 +776,26 @@ def run_worker(home: Path, model: str, payload: str,
     return owi_runner.run_worker(command, payload, timeout)
 
 
+def unusable_items(items: list[str]) -> list[tuple[str, str]]:
+    """(item, why) for every item that cannot be checked as written.
+
+    check_item decides this from the ITEM, never from the output -- a regex
+    that does not compile, a min-words with no number, a bare `contains` --
+    so it can be answered before a model is paid. It was not, and the first
+    mistyped regex after the unusable branch went in cost a full worker call
+    to discover: three items of one checklist carried `(?i)` in the middle of
+    the pattern, which Python has refused since 3.11, and the run reached the
+    checklist only after the work had been bought. The same failure, caught
+    one step earlier and for free, exactly as points_at_missing_material is.
+    """
+    broken = []
+    for item in items:
+        kind, _, why = check_item(item, "")
+        if kind == "unusable":
+            broken.append((item, why))
+    return broken
+
+
 def run_checklist(home: Path, task: str, output: str, items: list[str],
                   maker_model: str, judge_enabled: bool = True,
                   privacy: str = "private_metadata",
@@ -1726,6 +1746,16 @@ def main() -> int:
         return 1
     explicit = bool(arguments.check) and arguments.check != ["none"]
     checklist = arguments.check if explicit else []
+    if explicit:
+        broken = unusable_items(checklist)
+        if broken:
+            print(f"\n{len(broken)} checklist item(s) cannot be checked as "
+                  f"written, so nothing was run and nothing was spent:")
+            for item, why in broken:
+                print(f"   {item}")
+                print(f"     {why}")
+            print("fix the checklist and run again.")
+            return 1
     if not checklist and arguments.check != ["none"]:
         tier = inspection_for(arguments.home, first["worker_id"],
                               skill)["level"]
