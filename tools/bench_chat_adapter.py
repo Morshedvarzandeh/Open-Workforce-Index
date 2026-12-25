@@ -189,6 +189,26 @@ UNUSABLE_DIR = Path(os.environ.get("OWI_BENCH_UNUSABLE")
                     or Path(tempfile.gettempdir()) / "owi-unusable-bodies")
 
 
+def free_path(stem: str, suffix: str = ".json") -> Path:
+    """A path in UNUSABLE_DIR that is not already taken.
+
+    The name was a UTC timestamp to the second plus the qualified name, and
+    two artifacts for the same task inside one second therefore collided --
+    the second silently overwrote the first. Proved on the two no-body paths,
+    which both fired within the same second of a probe and left one file
+    where there should have been two. The failure this evidence exists to
+    diagnose is a misconfigured adapter returning in forty milliseconds, over
+    and over, so same-second collisions are the normal case for it, not a
+    corner.
+    """
+    candidate = UNUSABLE_DIR / f"{stem}{suffix}"
+    serial = 2
+    while candidate.exists():
+        candidate = UNUSABLE_DIR / f"{stem}-{serial}{suffix}"
+        serial += 1
+    return candidate
+
+
 def keep_if_unusable(reply: str, body: str, task: dict) -> None:
     """Save the raw reply when the body extracted from it is not valid Python.
 
@@ -212,7 +232,7 @@ def keep_if_unusable(reply: str, body: str, task: dict) -> None:
         stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
         name = re.sub(r"[^A-Za-z0-9_.-]", "_",
                       str(task.get("qualified_name") or "body"))
-        path = UNUSABLE_DIR / f"{stamp}-{name}.json"
+        path = free_path(f"{stamp}-{name}")
         path.write_text(json.dumps({
             "task_id": task.get("task_id"),
             "qualified_name": task.get("qualified_name"),
@@ -224,6 +244,38 @@ def keep_if_unusable(reply: str, body: str, task: dict) -> None:
     except OSError as error:
         # Never fail a measured call over bookkeeping.
         sys.stderr.write(f"adapter: could not keep unusable reply: {error}\n")
+
+
+def keep_silence(reply: str, said: str, code: int, task: dict) -> None:
+    """Save what came back when no body could be made of it.
+
+    keep_if_unusable only runs once a body HAS been extracted, so the two
+    paths that produce none kept nothing: a non-zero exit from the CLI, and a
+    reply that yielded an empty body. That is the shape run_bench blames on
+    the harness -- "adapter produced no body" -- so it is the shape that most
+    needs a reason, and it was the only one with no artifact, no stderr in
+    the report, and the raw reply thrown away while it sat in a local
+    variable. One opus-5 task went that way on 2026-12-25 with a zero
+    receipt, 38 seconds on the clock, and nothing left to read.
+    """
+    try:
+        UNUSABLE_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_",
+                      str(task.get("qualified_name") or "silence"))
+        path = free_path(f"{stamp}-{name}-nobody")
+        path.write_text(json.dumps({
+            "task_id": task.get("task_id"),
+            "qualified_name": task.get("qualified_name"),
+            "returncode": code,
+            "raw_reply": reply,
+            "stderr_tail": said[-4000:],
+            "reply_length": len(reply),
+        }, indent=2), encoding="utf-8")
+        sys.stderr.write(f"adapter: no body; reply kept at {path}\n")
+    except OSError as error:
+        # Never fail a measured call over bookkeeping.
+        sys.stderr.write(f"adapter: could not keep the silence: {error}\n")
 
 
 def main() -> int:
@@ -252,12 +304,15 @@ def main() -> int:
         completed = subprocess.run(command, input=prompt, text=True,
                                    capture_output=True, cwd=neutral)
     if completed.returncode != 0:
+        keep_silence(completed.stdout, completed.stderr,
+                     completed.returncode, task)
         sys.stderr.write(completed.stderr[-1000:])
         return completed.returncode
     relay_receipt(completed.stderr)
     body = extract_body(completed.stdout, task.get("indent") or "    ",
                         task.get("qualified_name", ""))
     if not body:
+        keep_silence(completed.stdout, completed.stderr, 0, task)
         sys.stderr.write("adapter: reply contained no usable body\n")
         return 1
     keep_if_unusable(completed.stdout, body, task)

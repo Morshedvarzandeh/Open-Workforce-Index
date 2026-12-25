@@ -225,22 +225,24 @@ def repair_first_line_indent(body: str) -> str:
     return "\n".join([" " * base + lines[0].lstrip(" ")] + lines[1:])
 
 
-def adapter_oracle(task: dict, repo: Path, commit: str) -> tuple[str, dict]:
+def adapter_oracle(task: dict, repo: Path,
+                   commit: str) -> tuple[str, dict, str]:
     """Return the repository's own implementation of the body."""
     pristine = read_file_at_commit(repo, commit, task["patch"]["file"])
     lines = pristine.splitlines(keepends=True)
     start, end = task["patch"]["start_line"], task["patch"]["end_line"]
-    return "".join(lines[start - 1 : end]), {}
+    return "".join(lines[start - 1 : end]), {}, ""
 
 
-def adapter_stub(task: dict, repo: Path, commit: str) -> tuple[str, dict]:
+def adapter_stub(task: dict, repo: Path,
+                 commit: str) -> tuple[str, dict, str]:
     """Leave the body unimplemented."""
-    return task["patch"]["stub"], {}
+    return task["patch"]["stub"], {}, ""
 
 
 def adapter_command(
     task: dict, repo: Path, commit: str, command: list[str], timeout: int
-) -> tuple[str, dict]:
+) -> tuple[str, dict, str]:
     """Delegate to an external program: task JSON on stdin, body on stdout.
 
     Usage metrics are optional. If the program writes a final line of JSON to
@@ -276,7 +278,13 @@ def adapter_command(
         if isinstance(parsed, dict):
             usage = parsed
         break
-    return completed.stdout, usage
+    # The adapter's own stderr was dropped here. "adapter produced no body"
+    # is the one failure shape blamed on the HARNESS, so it is the one that
+    # most needs a reason, and it was the only shape that carried none --
+    # not in the report, not in an artifact, nowhere. One opus-5 task went
+    # that way on 2026-12-25 with a zero receipt and 38 seconds on the
+    # clock, and there was nothing to read afterwards.
+    return completed.stdout, usage, _tail(completed.stderr)
 
 
 def _counted(usage: dict, field: str) -> int:
@@ -316,12 +324,13 @@ def run_task(
     usage: dict = {}
     repaired = ""
     try:
-        body, usage = produce_body(task)
+        body, usage, said = produce_body(task)
         elapsed_ms = int((time.monotonic() - started) * 1000)
         if not body.strip():
             return Attempt(
                 task["task_id"], False, elapsed_ms, 0, 0, 0,
-                "adapter produced no body", blame="harness"
+                ("adapter produced no body: " + said if said
+                 else "adapter produced no body"), blame="harness"
             )
         spliced = splice(
             original,

@@ -935,6 +935,42 @@ def run(no_cargo: bool) -> int:
                         in source,
                         "the author had to re-read the checklist to find out")
 
+    silence = frozen.get("silence_evidence_expectations")
+    if silence:
+        # The one failure shape blamed on the harness was the one shape that
+        # kept no evidence of itself.
+        print("\nsilence evidence (no body is a reason, not a shrug)")
+        adapter = (TOOLS / "bench_chat_adapter.py").read_text()
+        bench_source = (TOOLS / "run_bench.py").read_text()
+        if silence["both_no_body_paths_keep_an_artifact"]:
+            suite.check("the adapter keeps what came back when there is no body",
+                        "def keep_silence(" in adapter,
+                        "the raw reply was discarded from a local variable")
+            suite.check("  on the non-zero exit path",
+                        "keep_silence(completed.stdout, completed.stderr,\n"
+                        "                     completed.returncode, task)"
+                        in adapter,
+                        "a failed CLI left nothing behind")
+            suite.check("  and on the empty-body path",
+                        "keep_silence(completed.stdout, completed.stderr, 0, "
+                        "task)" in adapter,
+                        "a reply that yielded nothing left nothing behind")
+        if silence["the_report_carries_the_reason"]:
+            suite.check("the adapter's stderr reaches the report",
+                        silence["the_report_carries_the_reason"]
+                        in bench_source
+                        and "_tail(completed.stderr)" in bench_source,
+                        "adapter_command dropped stderr on the floor")
+        if silence["artifact_names_never_collide"]:
+            suite.check("artifact names are made unique before writing",
+                        "def free_path(" in adapter
+                        and adapter.count("free_path(f\"{stamp}") == 2,
+                        "same-second artifacts overwrote each other")
+        round_ = silence["the_round"]
+        suite.check("a harness failure is charged to nobody",
+                    round_["recorded_against_the_model"] == 0,
+                    "empty is an unknown, not a zero")
+
     preflight = frozen.get("checklist_preflight_expectations")
     if preflight:
         # Whether an item can be checked is decided by the item, so it can be

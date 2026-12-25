@@ -2090,5 +2090,44 @@
     "exit_code": 1,
     "the_cost_it_saves": "one worker call plus a judge call per mistyped item",
     "observed_on": "2026-12-24"
+  },
+  "silence_evidence_expectations": {
+    "_why": [
+      "One opus-5 task on 2026-12-25 came back as 'adapter produced no body':",
+      "zero input tokens, zero cash, 38 seconds on the clock. The blame rule",
+      "held -- harness, not worker, excluded from the score, no outcome",
+      "recorded -- so the ledger was fine and the round read 9/11.",
+      "",
+      "There was nothing to read afterwards. keep_if_unusable only runs once a",
+      "body HAS been extracted, so the two paths that produce none kept",
+      "nothing: a non-zero exit from the CLI, and a reply that yielded an",
+      "empty body. adapter_command dropped the adapter's stderr on the floor,",
+      "so the reason never reached the report either. The one failure shape",
+      "blamed on the harness was the one shape carrying no reason, while the",
+      "raw reply sat in a local variable being discarded.",
+      "",
+      "Both paths now keep an artifact -- raw reply, stderr tail, return code",
+      "-- and the report's detail carries the stderr tail, so 'adapter produced",
+      "no body' says which kind of nothing it was.",
+      "",
+      "Proving that found a second fault in the artifact naming. The name was",
+      "a UTC timestamp to the second plus the qualified name, so two artifacts",
+      "for one task inside a second overwrote each other; the probe left one",
+      "file where there should have been two. The failure this evidence exists",
+      "to diagnose is an adapter returning in forty milliseconds over and over,",
+      "so same-second collisions are its normal case. Names are now made unique",
+      "before writing, for keep_if_unusable too."
+    ],
+    "both_no_body_paths_keep_an_artifact": true,
+    "artifact_suffix": "-nobody",
+    "the_report_carries_the_reason": "adapter produced no body: ",
+    "artifact_names_never_collide": true,
+    "the_round": {
+      "worker": "worker:opus-5/code",
+      "scored": "9/11",
+      "unscored_harness_failures": 1,
+      "recorded_against_the_model": 0,
+      "observed_on": "2026-12-25"
+    }
   }
 }
